@@ -19,7 +19,7 @@
 local FLUIDS = {
   { name = "modern_industrialization:raw_synthetic_oil", label = "Raw Synthetic Oil", craft = 5 },
   { name = "modern_industrialization:synthetic_oil",     label = "Synthetic Oil",
-    rs = { relay = "redstone_relay_0" } },
+    rs = { relay = "redstone_relay_0", side = "back" } },
 }
 
 local PROTOCOL = "fluidctl"  -- muss in receiver.lua gleich sein
@@ -263,9 +263,11 @@ local function draw()
   -- Fusszeile
   fill(1, h, w, h, colors.gray)
   put(2, h, "Update " .. REFRESH .. "s", colors.lightGray, colors.gray)
-  mon.setCursorPos(12, h); mon.setBackgroundColor(colors.gray)
-  mon.setTextColor(colors.yellow); mon.write("gelb=craftet ")
-  mon.setTextColor(colors.red); mon.write("rot=Fehler")
+  if w >= 50 then -- Legende nur, wenn Platz ist
+    mon.setCursorPos(12, h); mon.setBackgroundColor(colors.gray)
+    mon.setTextColor(colors.yellow); mon.write("gelb=craftet ")
+    mon.setTextColor(colors.red); mon.write("rot=Fehler")
+  end
   local st = connected and "ME verbunden" or "ME getrennt"
   put(w - #st, h, st, connected and colors.lime or colors.red, colors.gray)
 end
