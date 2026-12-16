@@ -122,6 +122,12 @@ local function setRunning(f, on)
   applyOutputs()
 end
 
+-- ---------- Log im Computer-Terminal ----------
+local function log(text)
+  local t = textutils.formatTime(os.time(), true)
+  print("[" .. t .. "] " .. text)
+end
+
 -- ---------- ME-Autocraft ----------
 local function isCrafting(f)
   if not bridge.isFluidCrafting then return nil end
@@ -140,6 +146,10 @@ local function handleCraft(f)
   if f.nextTry and now < f.nextTry then return end
 
   local crafting = isCrafting(f)
+  if crafting ~= f.lastCrafting then
+    log(f.label .. ": isFluidCrafting = " .. tostring(crafting))
+    f.lastCrafting = crafting
+  end
   if crafting == nil then
     -- Bridge kann den Status nicht melden: nach fester Zeit neu anfordern
     crafting = f.lastReq ~= nil and now - f.lastReq < 60
@@ -149,7 +159,14 @@ local function handleCraft(f)
   if crafting then return end
   if f.lastReq and now - f.lastReq < CRAFT_GRACE then return end -- Auftrag startet noch
 
+  if not bridge.craftFluid then
+    f.err = "craftFluid fehlt"
+    log("FEHLER: ME Bridge hat keine Funktion craftFluid")
+    f.nextTry = now + 60
+    return
+  end
   local ok, res, err = pcall(bridge.craftFluid, { name = f.name, count = f.craft * MB_PER_BUCKET })
+  log(f.label .. ": craftFluid -> " .. tostring(ok) .. ", " .. tostring(res) .. ", " .. tostring(err))
   if ok and res then
     f.lastReq, f.err, f.busy = now, nil, true
   else
