@@ -136,6 +136,13 @@ local function isCrafting(f)
   return nil
 end
 
+local function jobCall(job, fn)
+  if type(job) ~= "table" or not job[fn] then return nil end
+  local ok, r = pcall(job[fn])
+  if ok then return r end
+  return nil
+end
+
 local function handleCraft(f)
   if not f.craft then return end
   local now = os.clock()
@@ -143,34 +150,55 @@ local function handleCraft(f)
     f.busy, f.err = false, nil
     return
   end
+
+  -- laufenden Auftrag ueberwachen (AP 0.8+: craftFluid liefert ein Job-Objekt)
+  if f.job then
+    local msg = jobCall(f.job, "getDebugMessage")
+    if msg and msg ~= f.lastMsg then
+      log(f.label .. ": " .. tostring(msg))
+      f.lastMsg = msg
+    end
+    if jobCall(f.job, "hasErrorOccurred") or jobCall(f.job, "isCalculationNotSuccessful") then
+      f.err = tostring(msg or "Fehler")
+      f.job, f.busy = nil, false
+      f.nextTry = now + CRAFT_RETRY
+      return
+    end
+    if jobCall(f.job, "isDone") or jobCall(f.job, "isCanceled") then
+      log(f.label .. ": Auftrag fertig")
+      f.job, f.busy, f.err = nil, false, nil
+      -- weiter unten sofort neu anfordern
+    else
+      f.busy = true
+      return
+    end
+  elseif f.legacy then
+    -- alte AP-Version ohne Job-Objekt: isFluidCrafting oder feste Wartezeit
+    local crafting = isCrafting(f)
+    if crafting == nil then crafting = f.lastReq ~= nil and now - f.lastReq < 60 end
+    f.busy = crafting
+    if crafting or (f.lastReq and now - f.lastReq < CRAFT_GRACE) then return end
+  end
+
   if f.nextTry and now < f.nextTry then return end
-
-  local crafting = isCrafting(f)
-  if crafting ~= f.lastCrafting then
-    log(f.label .. ": isFluidCrafting = " .. tostring(crafting))
-    f.lastCrafting = crafting
-  end
-  if crafting == nil then
-    -- Bridge kann den Status nicht melden: nach fester Zeit neu anfordern
-    crafting = f.lastReq ~= nil and now - f.lastReq < 60
-  end
-  f.busy = crafting
-
-  if crafting then return end
-  if f.lastReq and now - f.lastReq < CRAFT_GRACE then return end -- Auftrag startet noch
-
   if not bridge.craftFluid then
     f.err = "craftFluid fehlt"
     log("FEHLER: ME Bridge hat keine Funktion craftFluid")
     f.nextTry = now + 60
     return
   end
+
   local ok, res, err = pcall(bridge.craftFluid, { name = f.name, count = f.craft * MB_PER_BUCKET })
-  log(f.label .. ": craftFluid -> " .. tostring(ok) .. ", " .. tostring(res) .. ", " .. tostring(err))
-  if ok and res then
+  if ok and type(res) == "table" then
+    log(f.label .. ": " .. f.craft .. " B angefordert")
+    f.job, f.lastMsg, f.legacy = res, nil, false
     f.lastReq, f.err, f.busy = now, nil, true
+  elseif ok and res then
+    log(f.label .. ": " .. f.craft .. " B angefordert (alte API)")
+    f.legacy, f.lastReq, f.err, f.busy = true, now, nil, true
   else
     f.err = tostring(ok and (err or "keine CPU/Muster") or res)
+    log(f.label .. ": FEHLER " .. f.err)
     f.nextTry = now + CRAFT_RETRY
   end
 end
@@ -292,7 +320,7 @@ applyOutputs()
 
 term.clear()
 term.setCursorPos(1, 1)
-print("Fluid-Monitor v6 laeuft (" .. #FLUIDS .. " Fluessigkeiten).")
+print("Fluid-Monitor v7 laeuft (" .. #FLUIDS .. " Fluessigkeiten).")
 print("Strg+T zum Beenden.")
 
 local timer = os.startTimer(0)
@@ -316,6 +344,9 @@ while true do
         break
       end
     end
+  elseif ev == "me_crafting" or ev == "crafting" then
+    for _, f in ipairs(FLUIDS) do handleCraft(f) end
+    draw()
   elseif ev == "rednet_message" and c == PROTOCOL and b == "get" then
     broadcast() -- Empfaenger fragt nach dem aktuellen Status
   elseif ev == "monitor_resize" and a == MONITOR_SIDE then
