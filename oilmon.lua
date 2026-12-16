@@ -4,10 +4,7 @@
 -- ============================================================
 
 -- ---------- Fluessigkeiten ----------
--- Der AN/AUS-Status wird immer per Wireless Modem (Rednet) gesendet.
--- Die Empfaenger-Computer (receiver.lua) schalten dann das Redstone.
---
--- Optional zusaetzlich lokal am Hauptcomputer (rs weglassen = nur Funk):
+-- Redstone-Ausgang (per Wired Modem / am Computer):
 --   rs = { side = "back" }                                  -> Seite am Computer
 --   rs = { side = "back", color = colors.red }              -> Bundled Cable, Farbe
 --   rs = { relay = "redstone_relay_0" }                     -> Redstone Relay (alle Seiten)
@@ -42,10 +39,9 @@ end
 local bridge = peripheral.find("meBridge") or peripheral.find("me_bridge")
 if not bridge then error("Keine ME Bridge gefunden", 0) end
 
--- Wireless Modem oeffnen
-local modem = peripheral.find("modem", function(_, m) return m.isWireless() end)
-if not modem then error("Kein Wireless Modem gefunden", 0) end
-rednet.open(peripheral.getName(modem))
+-- Wireless Modem ist optional (nur fuer receiver.lua noetig)
+local wireless = peripheral.find("modem", function(_, m) return m.isWireless() end)
+if wireless then rednet.open(peripheral.getName(wireless)) end
 
 for _, f in ipairs(FLUIDS) do
   local rname = f.rs and (f.rs.relay or f.rs.integrator)
@@ -87,6 +83,7 @@ end
 
 -- Status an alle Empfaenger senden
 local function broadcast()
+  if not wireless then return end
   local msg = {}
   for _, f in ipairs(FLUIDS) do msg[f.name] = state[f.name] == true end
   rednet.broadcast(msg, PROTOCOL)
