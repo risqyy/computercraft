@@ -1,7 +1,7 @@
 -- ============================================================
---  Raw Synthetic Oil - ME Fuellstand & Auto-Craft
+--  Raw Synthetic Oil - ME Fuellstand & Produktion AN/AUS
 --  CC:Tweaked + Advanced Peripherals (ME Bridge)
---  Modern Industrialization: raw_synthetic_oil
+--  Schaltet die Produktion per Redstone-Signal ein/aus.
 -- ============================================================
 
 -- ---------- Einstellungen ----------
@@ -9,9 +9,19 @@ local FLUID          = "modern_industrialization:raw_synthetic_oil"
 local LABEL          = "Raw Synthetic Oil"
 local MONITOR_SIDE   = "left"
 local MB_PER_BUCKET  = 1000   -- Forge/NeoForge: 1000 mB. (Fabric: 81000)
-local CRAFT_BUCKETS  = 10     -- so viele Buckets pro Klick
 local TARGET_BUCKETS = 100    -- bei dieser Menge ist der Balken voll
 local REFRESH        = 2      -- Sekunden zwischen Updates
+
+-- Redstone-Ausgang
+local RS_SIDE        = "back" -- Seite, auf der das Signal rausgeht
+local USE_INTEGRATOR = false  -- true = Redstone Integrator (Advanced Peripherals) benutzen
+local INTEGRATOR     = nil    -- Name des Integrators, nil = automatisch suchen
+local INVERT         = false  -- true = Signal AUS bedeutet Produktion AN
+
+-- Optional: automatisch stoppen ab dieser Menge (in Buckets), nil = nie
+local AUTO_STOP_AT   = nil
+
+local STATE_FILE     = "oilmon.state"
 
 -- ---------- Peripherie ----------
 local mon = peripheral.wrap(MONITOR_SIDE)
@@ -21,10 +31,20 @@ end
 
 local bridge = peripheral.find("meBridge") or peripheral.find("me_bridge")
 if not bridge then
-  error("Keine ME Bridge gefunden (am Computer oder per Modem anschliessen)", 0)
+  error("Keine ME Bridge gefunden", 0)
 end
 
--- Textgroesse passend zum Monitor waehlen
+local rsOut
+if USE_INTEGRATOR then
+  local integ = INTEGRATOR and peripheral.wrap(INTEGRATOR)
+    or peripheral.find("redstoneIntegrator")
+    or peripheral.find("redstone_integrator")
+  if not integ then error("Kein Redstone Integrator gefunden", 0) end
+  rsOut = function(on) integ.setOutput(RS_SIDE, on) end
+else
+  rsOut = function(on) redstone.setOutput(RS_SIDE, on) end
+end
+
 local function autoScale()
   for _, s in ipairs({ 2, 1.5, 1, 0.5 }) do
     mon.setTextScale(s)
@@ -34,13 +54,42 @@ local function autoScale()
 end
 autoScale()
 
--- ---------- ME-Abfragen (funktioniert mit alten & neuen AP-Versionen) ----------
+-- ---------- Zustand speichern (bleibt nach Neustart erhalten) ----------
+local running = false
+
+local function loadState()
+  if fs.exists(STATE_FILE) then
+    local f = fs.open(STATE_FILE, "r")
+    running = f.readAll() == "on"
+    f.close()
+  end
+end
+
+local function saveState()
+  local f = fs.open(STATE_FILE, "w")
+  f.write(running and "on" or "off")
+  f.close()
+end
+
+local function applyOutput()
+  local signal = running
+  if INVERT then signal = not signal end
+  rsOut(signal)
+end
+
+local function setRunning(on)
+  running = on
+  saveState()
+  applyOutput()
+end
+
+-- ---------- ME-Abfrage ----------
 local function getAmount()
   if bridge.getFluid then
     local ok, f = pcall(bridge.getFluid, { name = FLUID })
     if ok and type(f) == "table" then return f.amount or f.count or 0 end
   end
-  local lister = bridge.listFluid or bridge.getFluids
+  local lister = bridge.listFluids or bridge.listFluid or bridge.getFluids
   if lister then
     local ok, list = pcall(lister)
     if ok and type(list) == "table" then
@@ -50,25 +99,7 @@ local function getAmount()
       return 0
     end
   end
-  return nil -- keine Verbindung zum ME-Netz
-end
-
-local function isCrafting()
-  if bridge.isFluidCrafting then
-    local ok, r = pcall(bridge.isFluidCrafting, { name = FLUID })
-    if ok then return r == true end
-  end
-  return false
-end
-
-local function startCraft()
-  local ok, res, err = pcall(bridge.craftFluid, {
-    name  = FLUID,
-    count = CRAFT_BUCKETS * MB_PER_BUCKET,
-  })
-  if not ok then return false, tostring(res) end
-  if not res then return false, err or "Kein Muster oder keine CPU frei" end
-  return true
+  return nil
 end
 
 -- ---------- Zeichen-Helfer ----------
@@ -81,48 +112,37 @@ local function fill(x1, y1, x2, y2, bg)
   end
 end
 
-local function center(y, text, fg, bg)
-  local w = mon.getSize()
-  text = text:sub(1, w)
+local function centerIn(x1, x2, y, text, fg, bg)
+  text = text:sub(1, x2 - x1 + 1)
   mon.setBackgroundColor(bg or colors.black)
   mon.setTextColor(fg or colors.white)
-  mon.setCursorPos(math.floor((w - #text) / 2) + 1, y)
+  mon.setCursorPos(x1 + math.floor((x2 - x1 + 1 - #text) / 2), y)
   mon.write(text)
 end
 
--- 1234.5 -> "1.234,5"
+local function center(y, text, fg, bg)
+  local w = mon.getSize()
+  centerIn(1, w, y, text, fg, bg)
+end
+
 local function fmt(n)
   local int, dec = string.format("%.1f", n):match("^(%d+)%.(%d)$")
   int = int:reverse():gsub("(%d%d%d)", "%1."):reverse():gsub("^%.", "")
   return int .. "," .. dec
 end
 
--- ---------- Zustand ----------
-local amount, crafting = nil, false
-local msg, msgCol, msgUntil = nil, colors.white, 0
-local btn = { x1 = 0, y1 = 0, x2 = -1, y2 = -1 }
-local lastClick = -10
-
-local function setMsg(text, c)
-  msg, msgCol, msgUntil = text, c, os.clock() + 5
-end
-
-local function update()
-  amount = getAmount()
-  crafting = isCrafting()
-end
-
 -- ---------- Anzeige ----------
+local amount
+local btnOn, btnOff = {}, {}
+
 local function draw()
   local w, h = mon.getSize()
   mon.setBackgroundColor(colors.black)
   mon.clear()
 
-  -- Kopfzeile
   fill(1, 1, w, 3, colors.gray)
   center(2, LABEL, colors.white, colors.gray)
 
-  -- Menge
   local y = 5
   center(y, "Bestand im ME", colors.lightGray)
   if amount then
@@ -131,7 +151,6 @@ local function draw()
     center(y + 2, "Keine Verbindung zum ME", colors.red)
   end
 
-  -- Fuellstandsbalken
   local pct = amount and math.min(1, amount / (TARGET_BUCKETS * MB_PER_BUCKET)) or 0
   local bx1, bx2, by = 3, w - 2, y + 4
   local filled = math.floor((bx2 - bx1 + 1) * pct + 0.5)
@@ -140,46 +159,51 @@ local function draw()
   if filled > 0 then fill(bx1, by, bx1 + filled - 1, by + 1, barCol) end
   center(by + 2, math.floor(pct * 100 + 0.5) .. "% von " .. TARGET_BUCKETS .. " B", colors.lightGray)
 
-  -- Status
   local sy = by + 4
-  if msg and os.clock() < msgUntil then
-    center(sy, msg, msgCol)
-  elseif crafting then
-    center(sy, "Crafting laeuft...", colors.yellow)
+  if running then
+    center(sy, "Produktion: AN", colors.lime)
   else
-    center(sy, "Bereit", colors.green)
+    center(sy, "Produktion: AUS", colors.red)
   end
 
-  -- Button
+  -- zwei Buttons nebeneinander
   local bh = math.max(3, math.min(5, h - sy - 2))
-  btn.x1, btn.x2 = 3, w - 2
-  btn.y2 = h - 1
-  btn.y1 = btn.y2 - bh + 1
-  local bcol = crafting and colors.cyan or colors.blue
-  fill(btn.x1, btn.y1, btn.x2, btn.y2, bcol)
-  center(math.floor((btn.y1 + btn.y2) / 2), "+" .. CRAFT_BUCKETS .. " Buckets craften", colors.white, bcol)
+  local y2 = h - 1
+  local y1 = y2 - bh + 1
+  local mid = math.floor(w / 2)
+  btnOn  = { x1 = 2,       x2 = mid - 1, y1 = y1, y2 = y2 }
+  btnOff = { x1 = mid + 1, x2 = w - 1,   y1 = y1, y2 = y2 }
+
+  -- aktiver Button leuchtet, der andere ist grau
+  local onCol  = running and colors.lime or colors.gray
+  local offCol = running and colors.gray or colors.red
+
+  local ty = math.floor((y1 + y2) / 2)
+  fill(btnOn.x1, y1, btnOn.x2, y2, onCol)
+  centerIn(btnOn.x1, btnOn.x2, ty, "AN", colors.white, onCol)
+  fill(btnOff.x1, y1, btnOff.x2, y2, offCol)
+  centerIn(btnOff.x1, btnOff.x2, ty, "AUS", colors.white, offCol)
 end
 
--- ---------- Klick ----------
-local function onTouch(x, y)
-  if x < btn.x1 or x > btn.x2 or y < btn.y1 or y > btn.y2 then return end
-  if os.clock() - lastClick < 1 then return end -- Doppelklick-Schutz
-  lastClick = os.clock()
+local function inside(b, x, y)
+  return b.x1 and x >= b.x1 and x <= b.x2 and y >= b.y1 and y <= b.y2
+end
 
-  local ok, err = startCraft()
-  if ok then
-    setMsg("Auftrag: " .. CRAFT_BUCKETS .. " Buckets", colors.lime)
-  else
-    setMsg("Fehler: " .. tostring(err), colors.red)
+local function update()
+  amount = getAmount()
+  if running and AUTO_STOP_AT and amount and amount >= AUTO_STOP_AT * MB_PER_BUCKET then
+    setRunning(false)
   end
-  update()
-  draw()
 end
 
--- ---------- Hauptschleife ----------
+-- ---------- Start ----------
+loadState()
+applyOutput()
+
 term.clear()
 term.setCursorPos(1, 1)
-print("Oil-Monitor laeuft. Strg+T zum Beenden.")
+print("Oil-Monitor laeuft. Redstone auf: " .. RS_SIDE)
+print("Strg+T zum Beenden.")
 
 local timer = os.startTimer(0)
 while true do
@@ -189,7 +213,11 @@ while true do
     draw()
     timer = os.startTimer(REFRESH)
   elseif ev == "monitor_touch" and a == MONITOR_SIDE then
-    onTouch(b, c)
+    if inside(btnOn, b, c) and not running then
+      setRunning(true); draw()
+    elseif inside(btnOff, b, c) and running then
+      setRunning(false); draw()
+    end
   elseif ev == "monitor_resize" and a == MONITOR_SIDE then
     autoScale()
     draw()
