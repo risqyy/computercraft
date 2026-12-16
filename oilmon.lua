@@ -16,7 +16,7 @@
 local FLUIDS = {
   { name = "modern_industrialization:raw_synthetic_oil", label = "Raw Synthetic Oil", craft = 5 },
   { name = "modern_industrialization:synthetic_oil",     label = "Synthetic Oil",
-    rs = { relay = "redstone_relay_0", side = "back" } },
+    rs = { relay = "redstone_relay_0" } },  -- alle Seiten
 }
 
 local PROTOCOL = "fluidctl"  -- muss in receiver.lua gleich sein
