@@ -188,7 +188,11 @@ local function handleCraft(f)
     return
   end
 
-  local ok, res, err = pcall(bridge.craftFluid, { name = f.name, count = f.craft * MB_PER_BUCKET })
+  local ok, res, err = pcall(bridge.craftFluid, {
+    name   = f.name,
+    amount = f.craft * MB_PER_BUCKET, -- neue AP-Versionen
+    count  = f.craft * MB_PER_BUCKET, -- alte AP-Versionen
+  })
   if ok and type(res) == "table" then
     log(f.label .. ": " .. f.craft .. " B angefordert")
     f.job, f.lastMsg, f.legacy = res, nil, false
@@ -320,7 +324,7 @@ applyOutputs()
 
 term.clear()
 term.setCursorPos(1, 1)
-print("Fluid-Monitor v7 laeuft (" .. #FLUIDS .. " Fluessigkeiten).")
+print("Fluid-Monitor v8 laeuft (" .. #FLUIDS .. " Fluessigkeiten).")
 print("Strg+T zum Beenden.")
 
 local timer = os.startTimer(0)
