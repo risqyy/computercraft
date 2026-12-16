@@ -292,7 +292,7 @@ applyOutputs()
 
 term.clear()
 term.setCursorPos(1, 1)
-print("Fluid-Monitor laeuft (" .. #FLUIDS .. " Fluessigkeiten).")
+print("Fluid-Monitor v6 laeuft (" .. #FLUIDS .. " Fluessigkeiten).")
 print("Strg+T zum Beenden.")
 
 local timer = os.startTimer(0)
@@ -308,6 +308,7 @@ while true do
     for _, btn in ipairs(buttons) do
       if c == btn.y and b >= btn.x1 and b <= btn.x2 then
         if (state[btn.f.name] == true) ~= btn.on then
+          log(btn.f.label .. ": " .. (btn.on and "AN" or "AUS"))
           setRunning(btn.f, btn.on)
           handleCraft(btn.f)
           draw()
