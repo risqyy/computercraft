@@ -4,14 +4,19 @@
 -- ============================================================
 
 -- ---------- Fluessigkeiten ----------
--- rs = wo das Redstone-Signal fuer diese Fluessigkeit rausgeht:
---   { side = "back" }                                  -> Seite am Computer
---   { side = "back", color = colors.red }              -> Bundled Cable, Farbe
---   { integrator = "redstoneIntegrator_0", side = "top" } -> Redstone Integrator
+-- Der AN/AUS-Status wird immer per Wireless Modem (Rednet) gesendet.
+-- Die Empfaenger-Computer (receiver.lua) schalten dann das Redstone.
+--
+-- Optional zusaetzlich lokal am Hauptcomputer (rs weglassen = nur Funk):
+--   rs = { side = "back" }                                  -> Seite am Computer
+--   rs = { side = "back", color = colors.red }              -> Bundled Cable, Farbe
+--   rs = { integrator = "redstoneIntegrator_0", side = "top" } -> Redstone Integrator
 local FLUIDS = {
-  { name = "modern_industrialization:raw_synthetic_oil", label = "Raw Synthetic Oil", rs = { side = "back"  } },
-  { name = "modern_industrialization:synthetic_oil",     label = "Synthetic Oil",     rs = { side = "right" } },
+  { name = "modern_industrialization:raw_synthetic_oil", label = "Raw Synthetic Oil" },
+  { name = "modern_industrialization:synthetic_oil",     label = "Synthetic Oil"     },
 }
+
+local PROTOCOL = "fluidctl"  -- muss in receiver.lua gleich sein
 
 -- ---------- Einstellungen ----------
 local MONITOR_SIDE  = "left"
@@ -29,8 +34,13 @@ end
 local bridge = peripheral.find("meBridge") or peripheral.find("me_bridge")
 if not bridge then error("Keine ME Bridge gefunden", 0) end
 
+-- Wireless Modem oeffnen
+local modem = peripheral.find("modem", function(_, m) return m.isWireless() end)
+if not modem then error("Kein Wireless Modem gefunden", 0) end
+rednet.open(peripheral.getName(modem))
+
 for _, f in ipairs(FLUIDS) do
-  if f.rs.integrator then
+  if f.rs and f.rs.integrator then
     f.integ = peripheral.wrap(f.rs.integrator)
     if not f.integ then error("Redstone Integrator '" .. f.rs.integrator .. "' nicht gefunden", 0) end
   end
@@ -66,13 +76,23 @@ local function saveState()
   f.close()
 end
 
+-- Status an alle Empfaenger senden
+local function broadcast()
+  local msg = {}
+  for _, f in ipairs(FLUIDS) do msg[f.name] = state[f.name] == true end
+  rednet.broadcast(msg, PROTOCOL)
+end
+
 -- alle Redstone-Ausgaenge setzen (Bundled-Farben pro Seite zusammenfassen)
 local function applyOutputs()
+  broadcast()
   local bundled = {}
   for _, f in ipairs(FLUIDS) do
     local on = state[f.name] == true
     if INVERT then on = not on end
-    if f.integ then
+    if not f.rs then
+      -- nur per Funk
+    elseif f.integ then
       f.integ.setOutput(f.rs.side, on)
     elseif f.rs.color then
       bundled[f.rs.side] = bundled[f.rs.side] or 0
@@ -208,6 +228,7 @@ while true do
   if ev == "timer" and a == timer then
     update()
     draw()
+    broadcast() -- regelmaessig senden, damit neu gestartete Empfaenger den Status bekommen
     timer = os.startTimer(REFRESH)
   elseif ev == "monitor_touch" and a == MONITOR_SIDE then
     for _, btn in ipairs(buttons) do
@@ -219,6 +240,8 @@ while true do
         break
       end
     end
+  elseif ev == "rednet_message" and c == PROTOCOL and b == "get" then
+    broadcast() -- Empfaenger fragt nach dem aktuellen Status
   elseif ev == "monitor_resize" and a == MONITOR_SIDE then
     autoScale()
     draw()
