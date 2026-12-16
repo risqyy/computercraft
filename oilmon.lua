@@ -13,8 +13,11 @@
 --   rs = { relay = "redstone_relay_0" }                     -> Redstone Relay (alle Seiten)
 --   rs = { relay = "redstone_relay_0", side = "top" }       -> Redstone Relay, nur eine Seite
 --   rs = { relay = "redstoneIntegrator_0", side = "top" }   -> Redstone Integrator (gleich)
+--
+-- ME-Autocraft statt Redstone:
+--   craft = 5   -> solange AN: 5 Buckets im ME anfordern, wenn fertig erneut
 local FLUIDS = {
-  { name = "modern_industrialization:raw_synthetic_oil", label = "Raw Synthetic Oil" },
+  { name = "modern_industrialization:raw_synthetic_oil", label = "Raw Synthetic Oil", craft = 5 },
   { name = "modern_industrialization:synthetic_oil",     label = "Synthetic Oil",
     rs = { relay = "redstone_relay_0" } },
 }
@@ -27,6 +30,8 @@ local MB_PER_BUCKET = 1000   -- Forge/NeoForge: 1000 mB. (Fabric: 81000)
 local REFRESH       = 2      -- Sekunden zwischen Updates
 local INVERT        = false  -- true = Signal AUS bedeutet Produktion AN
 local STATE_FILE    = "oilmon.state"
+local CRAFT_GRACE   = 5      -- Sek. nach einer Anforderung, bis "fertig" geprueft wird
+local CRAFT_RETRY   = 10     -- Sek. Wartezeit nach einem Fehler
 
 -- ---------- Peripherie ----------
 local mon = peripheral.wrap(MONITOR_SIDE)
@@ -120,6 +125,42 @@ local function setRunning(f, on)
   applyOutputs()
 end
 
+-- ---------- ME-Autocraft ----------
+local function isCrafting(f)
+  if not bridge.isFluidCrafting then return nil end
+  local ok, r = pcall(bridge.isFluidCrafting, { name = f.name })
+  if ok then return r == true end
+  return nil
+end
+
+local function handleCraft(f)
+  if not f.craft then return end
+  local now = os.clock()
+  if state[f.name] ~= true then
+    f.busy, f.err = false, nil
+    return
+  end
+  if f.nextTry and now < f.nextTry then return end
+
+  local crafting = isCrafting(f)
+  if crafting == nil then
+    -- Bridge kann den Status nicht melden: nach fester Zeit neu anfordern
+    crafting = f.lastReq ~= nil and now - f.lastReq < 60
+  end
+  f.busy = crafting
+
+  if crafting then return end
+  if f.lastReq and now - f.lastReq < CRAFT_GRACE then return end -- Auftrag startet noch
+
+  local ok, res, err = pcall(bridge.craftFluid, { name = f.name, count = f.craft * MB_PER_BUCKET })
+  if ok and res then
+    f.lastReq, f.err, f.busy = now, nil, true
+  else
+    f.err = tostring(ok and (err or "keine CPU/Muster") or res)
+    f.nextTry = now + CRAFT_RETRY
+  end
+end
+
 -- ---------- ME-Abfrage ----------
 local amounts, connected = {}, false
 
@@ -199,7 +240,12 @@ local function draw()
     if y > h - 2 then break end
     local on = state[f.name] == true
 
-    put(2, y, f.label:sub(1, nameW), colors.white)
+    -- Name: gelb = Auftrag laeuft, rot = Fehler beim Anfordern
+    local nameCol = colors.white
+    if f.craft and on then
+      nameCol = f.err and colors.red or (f.busy and colors.yellow or colors.white)
+    end
+    put(2, y, f.label:sub(1, nameW), nameCol)
     local amt = connected and fmt(amounts[f.name] or 0) or "?"
     put(amtEnd - #amt + 1, y, amt, colors.white)
 
@@ -216,7 +262,10 @@ local function draw()
 
   -- Fusszeile
   fill(1, h, w, h, colors.gray)
-  put(2, h, "Update alle " .. REFRESH .. "s", colors.lightGray, colors.gray)
+  put(2, h, "Update " .. REFRESH .. "s", colors.lightGray, colors.gray)
+  mon.setCursorPos(12, h); mon.setBackgroundColor(colors.gray)
+  mon.setTextColor(colors.yellow); mon.write("gelb=craftet ")
+  mon.setTextColor(colors.red); mon.write("rot=Fehler")
   local st = connected and "ME verbunden" or "ME getrennt"
   put(w - #st, h, st, connected and colors.lime or colors.red, colors.gray)
 end
@@ -235,6 +284,7 @@ while true do
   local ev, a, b, c = os.pullEvent()
   if ev == "timer" and a == timer then
     update()
+    for _, f in ipairs(FLUIDS) do handleCraft(f) end
     draw()
     broadcast() -- regelmaessig senden, damit neu gestartete Empfaenger den Status bekommen
     timer = os.startTimer(REFRESH)
@@ -243,6 +293,7 @@ while true do
       if c == btn.y and b >= btn.x1 and b <= btn.x2 then
         if (state[btn.f.name] == true) ~= btn.on then
           setRunning(btn.f, btn.on)
+          handleCraft(btn.f)
           draw()
         end
         break
