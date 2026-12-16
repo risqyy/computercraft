@@ -10,10 +10,13 @@
 -- Optional zusaetzlich lokal am Hauptcomputer (rs weglassen = nur Funk):
 --   rs = { side = "back" }                                  -> Seite am Computer
 --   rs = { side = "back", color = colors.red }              -> Bundled Cable, Farbe
---   rs = { integrator = "redstoneIntegrator_0", side = "top" } -> Redstone Integrator
+--   rs = { relay = "redstone_relay_0" }                     -> Redstone Relay (alle Seiten)
+--   rs = { relay = "redstone_relay_0", side = "top" }       -> Redstone Relay, nur eine Seite
+--   rs = { relay = "redstoneIntegrator_0", side = "top" }   -> Redstone Integrator (gleich)
 local FLUIDS = {
   { name = "modern_industrialization:raw_synthetic_oil", label = "Raw Synthetic Oil" },
-  { name = "modern_industrialization:synthetic_oil",     label = "Synthetic Oil"     },
+  { name = "modern_industrialization:synthetic_oil",     label = "Synthetic Oil",
+    rs = { relay = "redstone_relay_0" } },
 }
 
 local PROTOCOL = "fluidctl"  -- muss in receiver.lua gleich sein
@@ -40,9 +43,10 @@ if not modem then error("Kein Wireless Modem gefunden", 0) end
 rednet.open(peripheral.getName(modem))
 
 for _, f in ipairs(FLUIDS) do
-  if f.rs and f.rs.integrator then
-    f.integ = peripheral.wrap(f.rs.integrator)
-    if not f.integ then error("Redstone Integrator '" .. f.rs.integrator .. "' nicht gefunden", 0) end
+  local rname = f.rs and (f.rs.relay or f.rs.integrator)
+  if rname then
+    f.integ = peripheral.wrap(rname)
+    if not f.integ then error("'" .. rname .. "' nicht gefunden (Wired Modem aktiviert?)", 0) end
   end
 end
 
@@ -93,7 +97,11 @@ local function applyOutputs()
     if not f.rs then
       -- nur per Funk
     elseif f.integ then
-      f.integ.setOutput(f.rs.side, on)
+      if f.rs.side then
+        f.integ.setOutput(f.rs.side, on)
+      else
+        for _, side in ipairs(redstone.getSides()) do f.integ.setOutput(side, on) end
+      end
     elseif f.rs.color then
       bundled[f.rs.side] = bundled[f.rs.side] or 0
       if on then bundled[f.rs.side] = colors.combine(bundled[f.rs.side], f.rs.color) end
