@@ -1,27 +1,24 @@
 -- ============================================================
---  Raw Synthetic Oil - ME Fuellstand & Produktion AN/AUS
+--  ME Fluessigkeiten - Bestand & Produktion AN/AUS
 --  CC:Tweaked + Advanced Peripherals (ME Bridge)
---  Schaltet die Produktion per Redstone-Signal ein/aus.
 -- ============================================================
 
+-- ---------- Fluessigkeiten ----------
+-- rs = wo das Redstone-Signal fuer diese Fluessigkeit rausgeht:
+--   { side = "back" }                                  -> Seite am Computer
+--   { side = "back", color = colors.red }              -> Bundled Cable, Farbe
+--   { integrator = "redstoneIntegrator_0", side = "top" } -> Redstone Integrator
+local FLUIDS = {
+  { name = "modern_industrialization:raw_synthetic_oil", label = "Raw Synthetic Oil", rs = { side = "back"  } },
+  { name = "modern_industrialization:synthetic_oil",     label = "Synthetic Oil",     rs = { side = "right" } },
+}
+
 -- ---------- Einstellungen ----------
-local FLUID          = "modern_industrialization:raw_synthetic_oil"
-local LABEL          = "Raw Synthetic Oil"
-local MONITOR_SIDE   = "left"
-local MB_PER_BUCKET  = 1000   -- Forge/NeoForge: 1000 mB. (Fabric: 81000)
-local TARGET_BUCKETS = 100    -- bei dieser Menge ist der Balken voll
-local REFRESH        = 2      -- Sekunden zwischen Updates
-
--- Redstone-Ausgang
-local RS_SIDE        = "back" -- Seite, auf der das Signal rausgeht
-local USE_INTEGRATOR = false  -- true = Redstone Integrator (Advanced Peripherals) benutzen
-local INTEGRATOR     = nil    -- Name des Integrators, nil = automatisch suchen
-local INVERT         = false  -- true = Signal AUS bedeutet Produktion AN
-
--- Optional: automatisch stoppen ab dieser Menge (in Buckets), nil = nie
-local AUTO_STOP_AT   = nil
-
-local STATE_FILE     = "oilmon.state"
+local MONITOR_SIDE  = "left"
+local MB_PER_BUCKET = 1000   -- Forge/NeoForge: 1000 mB. (Fabric: 81000)
+local REFRESH       = 2      -- Sekunden zwischen Updates
+local INVERT        = false  -- true = Signal AUS bedeutet Produktion AN
+local STATE_FILE    = "oilmon.state"
 
 -- ---------- Peripherie ----------
 local mon = peripheral.wrap(MONITOR_SIDE)
@@ -30,179 +27,179 @@ if not mon or not mon.setTextScale then
 end
 
 local bridge = peripheral.find("meBridge") or peripheral.find("me_bridge")
-if not bridge then
-  error("Keine ME Bridge gefunden", 0)
+if not bridge then error("Keine ME Bridge gefunden", 0) end
+
+for _, f in ipairs(FLUIDS) do
+  if f.rs.integrator then
+    f.integ = peripheral.wrap(f.rs.integrator)
+    if not f.integ then error("Redstone Integrator '" .. f.rs.integrator .. "' nicht gefunden", 0) end
+  end
 end
 
-local rsOut
-if USE_INTEGRATOR then
-  local integ = INTEGRATOR and peripheral.wrap(INTEGRATOR)
-    or peripheral.find("redstoneIntegrator")
-    or peripheral.find("redstone_integrator")
-  if not integ then error("Kein Redstone Integrator gefunden", 0) end
-  rsOut = function(on) integ.setOutput(RS_SIDE, on) end
-else
-  rsOut = function(on) redstone.setOutput(RS_SIDE, on) end
-end
-
+-- ---------- Layout ----------
+local MIN_W = 40
 local function autoScale()
+  local need = #FLUIDS + 5
   for _, s in ipairs({ 2, 1.5, 1, 0.5 }) do
     mon.setTextScale(s)
     local w, h = mon.getSize()
-    if w >= 26 and h >= 18 then return end
+    if w >= MIN_W and h >= need then return end
   end
 end
 autoScale()
 
--- ---------- Zustand speichern (bleibt nach Neustart erhalten) ----------
-local running = false
+-- ---------- Zustand ----------
+local state = {}  -- [name] = true/false
 
 local function loadState()
   if fs.exists(STATE_FILE) then
     local f = fs.open(STATE_FILE, "r")
-    running = f.readAll() == "on"
+    local t = textutils.unserialize(f.readAll())
     f.close()
+    if type(t) == "table" then state = t end
   end
 end
 
 local function saveState()
   local f = fs.open(STATE_FILE, "w")
-  f.write(running and "on" or "off")
+  f.write(textutils.serialize(state))
   f.close()
 end
 
-local function applyOutput()
-  local signal = running
-  if INVERT then signal = not signal end
-  rsOut(signal)
+-- alle Redstone-Ausgaenge setzen (Bundled-Farben pro Seite zusammenfassen)
+local function applyOutputs()
+  local bundled = {}
+  for _, f in ipairs(FLUIDS) do
+    local on = state[f.name] == true
+    if INVERT then on = not on end
+    if f.integ then
+      f.integ.setOutput(f.rs.side, on)
+    elseif f.rs.color then
+      bundled[f.rs.side] = bundled[f.rs.side] or 0
+      if on then bundled[f.rs.side] = colors.combine(bundled[f.rs.side], f.rs.color) end
+    else
+      redstone.setOutput(f.rs.side, on)
+    end
+  end
+  for side, mask in pairs(bundled) do
+    redstone.setBundledOutput(side, mask)
+  end
 end
 
-local function setRunning(on)
-  running = on
+local function setRunning(f, on)
+  state[f.name] = on
   saveState()
-  applyOutput()
+  applyOutputs()
 end
 
 -- ---------- ME-Abfrage ----------
-local function getAmount()
-  if bridge.getFluid then
-    local ok, f = pcall(bridge.getFluid, { name = FLUID })
-    if ok and type(f) == "table" then return f.amount or f.count or 0 end
-  end
+local amounts, connected = {}, false
+
+local function update()
+  amounts, connected = {}, false
   local lister = bridge.listFluids or bridge.listFluid or bridge.getFluids
   if lister then
     local ok, list = pcall(lister)
     if ok and type(list) == "table" then
-      for _, f in pairs(list) do
-        if f.name == FLUID then return f.amount or f.count or 0 end
+      connected = true
+      for _, fl in pairs(list) do
+        amounts[fl.name] = (amounts[fl.name] or 0) + (fl.amount or fl.count or 0)
       end
-      return 0
+      return
     end
   end
-  return nil
+  if bridge.getFluid then
+    for _, f in ipairs(FLUIDS) do
+      local ok, r = pcall(bridge.getFluid, { name = f.name })
+      if ok then
+        connected = true
+        amounts[f.name] = type(r) == "table" and (r.amount or r.count or 0) or 0
+      end
+    end
+  end
 end
 
--- ---------- Zeichen-Helfer ----------
+-- ---------- Zeichnen ----------
 local function fill(x1, y1, x2, y2, bg)
   mon.setBackgroundColor(bg)
   local line = string.rep(" ", x2 - x1 + 1)
-  for y = y1, y2 do
-    mon.setCursorPos(x1, y)
-    mon.write(line)
-  end
+  for y = y1, y2 do mon.setCursorPos(x1, y); mon.write(line) end
 end
 
-local function centerIn(x1, x2, y, text, fg, bg)
-  text = text:sub(1, x2 - x1 + 1)
-  mon.setBackgroundColor(bg or colors.black)
+local function put(x, y, text, fg, bg)
+  mon.setCursorPos(x, y)
   mon.setTextColor(fg or colors.white)
-  mon.setCursorPos(x1 + math.floor((x2 - x1 + 1 - #text) / 2), y)
+  mon.setBackgroundColor(bg or colors.black)
   mon.write(text)
 end
 
-local function center(y, text, fg, bg)
-  local w = mon.getSize()
-  centerIn(1, w, y, text, fg, bg)
-end
-
-local function fmt(n)
-  local int, dec = string.format("%.1f", n):match("^(%d+)%.(%d)$")
+local function fmt(mb)
+  local int, dec = string.format("%.1f", mb / MB_PER_BUCKET):match("^(%d+)%.(%d)$")
   int = int:reverse():gsub("(%d%d%d)", "%1."):reverse():gsub("^%.", "")
-  return int .. "," .. dec
+  return int .. "," .. dec .. " B"
 end
 
--- ---------- Anzeige ----------
-local amount
-local btnOn, btnOff = {}, {}
+local buttons = {}
 
 local function draw()
   local w, h = mon.getSize()
   mon.setBackgroundColor(colors.black)
   mon.clear()
+  buttons = {}
 
-  fill(1, 1, w, 3, colors.gray)
-  center(2, LABEL, colors.white, colors.gray)
+  -- Kopf
+  fill(1, 1, w, 1, colors.gray)
+  local title = "ME Fluessigkeiten"
+  put(math.floor((w - #title) / 2) + 1, 1, title, colors.white, colors.gray)
 
-  local y = 5
-  center(y, "Bestand im ME", colors.lightGray)
-  if amount then
-    center(y + 2, fmt(amount / MB_PER_BUCKET) .. " Buckets", colors.white)
-  else
-    center(y + 2, "Keine Verbindung zum ME", colors.red)
+  -- Spalten
+  local btnW   = 5
+  local offX   = w - btnW            -- AUS-Button
+  local onX    = offX - btnW - 1     -- AN-Button
+  local amtEnd = onX - 2             -- Bestand rechtsbuendig bis hier
+  local nameW  = amtEnd - 13
+
+  put(2, 3, "Fluessigkeit", colors.lightGray)
+  put(amtEnd - 6, 3, "Bestand", colors.lightGray)
+  put(onX, 3, "Produktion", colors.lightGray)
+  put(2, 4, string.rep("-", w - 2), colors.gray)
+
+  -- Zeilen (mit Leerzeile dazwischen, wenn Platz ist)
+  local stride = (h - 6 >= #FLUIDS * 2) and 2 or 1
+  for i, f in ipairs(FLUIDS) do
+    local y = 5 + (i - 1) * stride
+    if y > h - 2 then break end
+    local on = state[f.name] == true
+
+    put(2, y, f.label:sub(1, nameW), colors.white)
+    local amt = connected and fmt(amounts[f.name] or 0) or "?"
+    put(amtEnd - #amt + 1, y, amt, colors.white)
+
+    local onBg  = on and colors.lime or colors.gray
+    local offBg = on and colors.gray or colors.red
+    fill(onX, y, onX + btnW - 1, y, onBg)
+    put(onX + 1, y, " AN", on and colors.black or colors.lightGray, onBg)
+    fill(offX, y, offX + btnW - 1, y, offBg)
+    put(offX + 1, y, "AUS", on and colors.lightGray or colors.white, offBg)
+
+    table.insert(buttons, { f = f, on = true,  x1 = onX,  x2 = onX + btnW - 1,  y = y })
+    table.insert(buttons, { f = f, on = false, x1 = offX, x2 = offX + btnW - 1, y = y })
   end
 
-  local pct = amount and math.min(1, amount / (TARGET_BUCKETS * MB_PER_BUCKET)) or 0
-  local bx1, bx2, by = 3, w - 2, y + 4
-  local filled = math.floor((bx2 - bx1 + 1) * pct + 0.5)
-  local barCol = (pct < 0.25 and colors.red) or (pct < 0.5 and colors.orange) or colors.lime
-  fill(bx1, by, bx2, by + 1, colors.gray)
-  if filled > 0 then fill(bx1, by, bx1 + filled - 1, by + 1, barCol) end
-  center(by + 2, math.floor(pct * 100 + 0.5) .. "% von " .. TARGET_BUCKETS .. " B", colors.lightGray)
-
-  local sy = by + 4
-  if running then
-    center(sy, "Produktion: AN", colors.lime)
-  else
-    center(sy, "Produktion: AUS", colors.red)
-  end
-
-  -- zwei Buttons nebeneinander
-  local bh = math.max(3, math.min(5, h - sy - 2))
-  local y2 = h - 1
-  local y1 = y2 - bh + 1
-  local mid = math.floor(w / 2)
-  btnOn  = { x1 = 2,       x2 = mid - 1, y1 = y1, y2 = y2 }
-  btnOff = { x1 = mid + 1, x2 = w - 1,   y1 = y1, y2 = y2 }
-
-  -- aktiver Button leuchtet, der andere ist grau
-  local onCol  = running and colors.lime or colors.gray
-  local offCol = running and colors.gray or colors.red
-
-  local ty = math.floor((y1 + y2) / 2)
-  fill(btnOn.x1, y1, btnOn.x2, y2, onCol)
-  centerIn(btnOn.x1, btnOn.x2, ty, "AN", colors.white, onCol)
-  fill(btnOff.x1, y1, btnOff.x2, y2, offCol)
-  centerIn(btnOff.x1, btnOff.x2, ty, "AUS", colors.white, offCol)
-end
-
-local function inside(b, x, y)
-  return b.x1 and x >= b.x1 and x <= b.x2 and y >= b.y1 and y <= b.y2
-end
-
-local function update()
-  amount = getAmount()
-  if running and AUTO_STOP_AT and amount and amount >= AUTO_STOP_AT * MB_PER_BUCKET then
-    setRunning(false)
-  end
+  -- Fusszeile
+  fill(1, h, w, h, colors.gray)
+  put(2, h, "Update alle " .. REFRESH .. "s", colors.lightGray, colors.gray)
+  local st = connected and "ME verbunden" or "ME getrennt"
+  put(w - #st, h, st, connected and colors.lime or colors.red, colors.gray)
 end
 
 -- ---------- Start ----------
 loadState()
-applyOutput()
+applyOutputs()
 
 term.clear()
 term.setCursorPos(1, 1)
-print("Oil-Monitor laeuft. Redstone auf: " .. RS_SIDE)
+print("Fluid-Monitor laeuft (" .. #FLUIDS .. " Fluessigkeiten).")
 print("Strg+T zum Beenden.")
 
 local timer = os.startTimer(0)
@@ -213,10 +210,14 @@ while true do
     draw()
     timer = os.startTimer(REFRESH)
   elseif ev == "monitor_touch" and a == MONITOR_SIDE then
-    if inside(btnOn, b, c) and not running then
-      setRunning(true); draw()
-    elseif inside(btnOff, b, c) and running then
-      setRunning(false); draw()
+    for _, btn in ipairs(buttons) do
+      if c == btn.y and b >= btn.x1 and b <= btn.x2 then
+        if (state[btn.f.name] == true) ~= btn.on then
+          setRunning(btn.f, btn.on)
+          draw()
+        end
+        break
+      end
     end
   elseif ev == "monitor_resize" and a == MONITOR_SIDE then
     autoScale()
