@@ -13,6 +13,7 @@
 --
 -- ME-Autocraft statt Redstone:
 --   craft = 5   -> solange AN: 5 Buckets im ME anfordern, wenn fertig erneut
+--                  (bestellt nur, wenn alle depends ueber ihrem min liegen)
 --
 -- Ohne rs und ohne craft: nur Bestand anzeigen, keine Buttons.
 -- item = true  -> Item statt Fluessigkeit (Anzeige in Stueck)
@@ -22,12 +23,13 @@
 --   item = true fuer Items, sonst Fluessigkeit. min = darunter wird es rot.
 local FLUIDS = {
   { name = "modern_industrialization:raw_synthetic_oil", label = "Raw Synthetic Oil", craft = 5,
-    depends = { { name = "modern_industrialization:coke_dust", label = "Coke", item = true, min = 64 } } },
+    depends = { { name = "modern_industrialization:coke", label = "Coke", item = true, min = 64 } } },
   { name = "modern_industrialization:synthetic_oil",     label = "Synthetic Oil",
     rs = { relay = "redstone_relay_0" },  -- alle Seiten
     depends = { { name = "modern_industrialization:raw_synthetic_oil", label = "Raw", min = 5 } } },
-  { name = "modern_industrialization:chlorine",          label = "Chlorine",
-    depends = { { name = "modern_industrialization:salt_dust", label = "Salz", item = true, min = 64 } } },
+  -- 0,125 B pro Durchgang, 2 Salz pro Durchgang -> 1 B = 8 Durchgaenge = 16 Salz
+  { name = "modern_industrialization:chlorine",          label = "Chlorine", craft = 1,
+    depends = { { name = "alltheores:salt", label = "Salz", item = true, min = 16 } } },
 }
 
 local PROTOCOL = "fluidctl"  -- muss in receiver.lua gleich sein
@@ -135,6 +137,8 @@ local function setRunning(f, on)
   applyOutputs()
 end
 
+local amounts, connected = {}, false  -- ME-Bestaende
+
 -- ---------- Log im Computer-Terminal ----------
 local function log(text)
   local t = textutils.formatTime(os.time(), true)
@@ -160,7 +164,7 @@ local function handleCraft(f)
   if not f.craft then return end
   local now = os.clock()
   if state[f.name] ~= true then
-    f.busy, f.err = false, nil
+    f.busy, f.err, f.waiting = false, nil, false
     return
   end
 
@@ -194,6 +198,21 @@ local function handleCraft(f)
   end
 
   if f.nextTry and now < f.nextTry then return end
+
+  -- nur bestellen, wenn alle Zutaten ueber ihrem Minimum liegen
+  for _, d in ipairs(f.depends or {}) do
+    local n = amounts[d.name]
+    if n ~= nil and d.min then
+      local have = d.item and n or n / MB_PER_BUCKET
+      if have < d.min then
+        if not f.waiting then log(f.label .. ": wartet auf " .. d.label) end
+        f.waiting, f.busy = true, false
+        return
+      end
+    end
+  end
+  f.waiting = false
+
   if not bridge.craftFluid then
     f.err = "craftFluid fehlt"
     log("FEHLER: ME Bridge hat keine Funktion craftFluid")
@@ -221,7 +240,6 @@ local function handleCraft(f)
 end
 
 -- ---------- ME-Abfrage ----------
-local amounts, connected = {}, false
 
 local function updateItems()
   local track = {}
@@ -356,7 +374,8 @@ local function draw()
     -- Name: gelb = Auftrag laeuft, rot = Fehler beim Anfordern
     local nameCol = colors.white
     if f.craft and on then
-      nameCol = f.err and colors.red or (f.busy and colors.yellow or colors.white)
+      nameCol = f.err and colors.red or (f.waiting and colors.orange)
+        or (f.busy and colors.yellow or colors.white)
     end
     put(2, y, f.label:sub(1, nameW), nameCol)
     local amt
@@ -395,10 +414,10 @@ local function draw()
 
   -- Fusszeile
   fill(1, h, w, h, colors.gray)
-  put(2, h, "Update " .. REFRESH .. "s", colors.lightGray, colors.gray)
-  if w >= 50 then -- Legende nur, wenn Platz ist
-    mon.setCursorPos(12, h); mon.setBackgroundColor(colors.gray)
+  if w >= 52 then -- Legende nur, wenn Platz ist
+    mon.setCursorPos(2, h); mon.setBackgroundColor(colors.gray)
     mon.setTextColor(colors.yellow); mon.write("gelb=craftet ")
+    mon.setTextColor(colors.orange); mon.write("orange=wartet ")
     mon.setTextColor(colors.red); mon.write("rot=Fehler")
   end
   local st = connected and "ME verbunden" or "ME getrennt"
@@ -411,7 +430,7 @@ applyOutputs()
 
 term.clear()
 term.setCursorPos(1, 1)
-print("Fluid-Monitor v11 laeuft (" .. #FLUIDS .. " Fluessigkeiten).")
+print("Fluid-Monitor v12 laeuft (" .. #FLUIDS .. " Fluessigkeiten).")
 print("Strg+T zum Beenden.")
 
 local timer = os.startTimer(0)
