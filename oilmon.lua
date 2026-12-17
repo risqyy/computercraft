@@ -23,6 +23,7 @@
 -- depends = Zutaten in der Spalte "Depends" (eine oder mehrere):
 --   { name = "...", label = "Salz", item = true, min = 64 }
 --   item = true fuer Items, sonst Fluessigkeit. min = darunter wird es rot.
+--   hidden = true -> nicht anzeigen, nur fuer die Wartepruefung nutzen
 local FLUIDS = {
   { name = "modern_industrialization:raw_synthetic_oil", label = "Raw Synthetic Oil", craft = 5,
     depends = { { name = "modern_industrialization:coke", label = "Coke", item = true, min = 64 } } },
@@ -37,9 +38,10 @@ local FLUIDS = {
   { name = "modern_industrialization:hydrogen",          label = "Hydrogen" },
   { name = "modern_industrialization:oxygen",            label = "Oxygen" },
   { name = "modern_industrialization:hydrochloric_acid", label = "Hydrochloric Acid", craft = 1 },
-  -- aus Sulfur + Water + Oxygen. min beim Sulfur setzen, wenn bekannt ist, wie viel pro Bucket noetig ist
+  -- 1 Sulfur + 0,2 B Water + 0,2 B Oxygen -> 0,5 B. Pro 1 B: 2 Sulfur, 0,4 B Oxygen.
   { name = "modern_industrialization:sulfuric_acid",     label = "Sulfuric Acid", craft = 1,
-    depends = { { name = "modern_industrialization:sulfur_dust", label = "Sulfur", item = true } } },
+    depends = { { name = "modern_industrialization:sulfur_dust", label = "Sulfur", item = true, min = 2 },
+                { name = "modern_industrialization:oxygen", label = "Oxygen", min = 0.4, hidden = true } } },
 }
 
 local PROTOCOL = "fluidctl"  -- muss in receiver.lua gleich sein
@@ -212,6 +214,7 @@ local function handleCraft(f)
   -- nur bestellen, wenn alle Zutaten ueber ihrem Minimum liegen
   for _, d in ipairs(f.depends or {}) do
     local n = amounts[d.name]
+    if n == nil and not d.item and connected then n = 0 end
     if n ~= nil and d.min then
       local have = d.item and n or n / MB_PER_BUCKET
       if have < d.min then
@@ -411,11 +414,13 @@ local function draw()
     -- Depends: mehrere Zutaten hintereinander
     local dx = depX
     for _, d in ipairs(f.depends or {}) do
-      local t, col = depText(d)
-      local room = depX + depW - dx
-      if room <= 0 then break end
-      put(dx, y, t:sub(1, room), col)
-      dx = dx + #t + 2
+      if not d.hidden then
+        local t, col = depText(d)
+        local room = depX + depW - dx
+        if room <= 0 then break end
+        put(dx, y, t:sub(1, room), col)
+        dx = dx + #t + 2
+      end
     end
 
     if f.craft or f.craftItem or f.rs then
@@ -451,7 +456,7 @@ applyOutputs()
 
 term.clear()
 term.setCursorPos(1, 1)
-print("Fluid-Monitor v18 laeuft (" .. #FLUIDS .. " Fluessigkeiten).")
+print("Fluid-Monitor v19 laeuft (" .. #FLUIDS .. " Fluessigkeiten).")
 print("Strg+T zum Beenden.")
 
 local timer = os.startTimer(0)
