@@ -273,14 +273,17 @@ local function updateItems()
       local n
       if bridge.getItem then
         local ok, r = pcall(bridge.getItem, { name = f.name })
-        if ok then n = type(r) == "table" and (r.count or r.amount or 0) or 0 end
+        if ok then
+          n = type(r) == "table" and (r.count or r.amount or 0) or 0
+          connected = true
+        end
       end
       if n == nil then
         local lister = bridge.listItems or bridge.getItems
         if lister then
           local ok, list = pcall(lister)
           if ok and type(list) == "table" then
-            n = 0
+            n, connected = 0, true
             for _, it in pairs(list) do
               if it.name == f.name then n = n + (it.count or it.amount or 0) end
             end
