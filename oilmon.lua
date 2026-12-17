@@ -25,7 +25,7 @@ local FLUIDS = {
   { name = "modern_industrialization:raw_synthetic_oil", label = "Raw Synthetic Oil", craft = 5,
     depends = { { name = "modern_industrialization:coke", label = "Coke", item = true, min = 64 } } },
   { name = "modern_industrialization:synthetic_oil",     label = "Synthetic Oil",
-    rs = { relay = "redstone_relay_0" },  -- alle Seiten
+    rs = { relay = "redstone_relay_1" },  -- alle Seiten
     depends = { { name = "modern_industrialization:raw_synthetic_oil", label = "Raw", min = 5 } } },
   -- 0,125 B pro Durchgang, 2 Salz pro Durchgang -> 1 B = 8 Durchgaenge = 16 Salz
   { name = "modern_industrialization:chlorine",          label = "Chlorine", craft = 1,
