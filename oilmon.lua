@@ -37,7 +37,7 @@ local FLUIDS = {
   { name = "modern_industrialization:hydrogen",          label = "Hydrogen" },
   { name = "modern_industrialization:oxygen",            label = "Oxygen" },
   { name = "modern_industrialization:hydrochloric_acid", label = "Hydrochloric Acid", craft = 1 },
-  -- aus Sulfur + Hydrogen + Oxygen. min beim Sulfur setzen, wenn bekannt ist, wie viel pro Bucket noetig ist
+  -- aus Sulfur + Water + Oxygen. min beim Sulfur setzen, wenn bekannt ist, wie viel pro Bucket noetig ist
   { name = "modern_industrialization:sulfuric_acid",     label = "Sulfuric Acid", craft = 1,
     depends = { { name = "modern_industrialization:sulfur_dust", label = "Sulfur", item = true } } },
 }
