@@ -55,6 +55,9 @@ local FLUIDS = {
   { name = "minecraft:glowstone_dust", label = "Glowstone Dust", item = true, on = true,
     craftItem = { name = "minecraft:glowstone_dust", label = "Glowstone Dust", count = 1000 },
     depends = { { name = "mysticalagriculture:glowstone_essence", label = "Ess.", item = true } } },
+  { name = "minecraft:coal", label = "Coal", item = true, on = true,
+    craftItem = { name = "minecraft:coal", label = "Coal", count = 1000 },
+    depends = { { name = "mysticalagriculture:coal_essence", label = "Ess.", item = true } } },
 }
 
 local PROTOCOL = "rsctl"
@@ -494,10 +497,10 @@ applyOutputs()
 if not headless then
   term.clear()
   term.setCursorPos(1, 1)
-  print("RS-Crafter v4 laeuft (" .. #FLUIDS .. " Eintraege).")
+  print("RS-Crafter v5 laeuft (" .. #FLUIDS .. " Eintraege).")
   print("Strg+T zum Beenden.")
 end
-log("RS-Crafter v4 gestartet")
+log("RS-Crafter v5 gestartet")
 
 local timer = os.startTimer(0)
 while true do
