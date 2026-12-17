@@ -30,11 +30,31 @@
 --   hidden = true -> nicht anzeigen, nur fuer die Wartepruefung nutzen
 -- on = true -> beim allerersten Start schon AN (danach zaehlt der gespeicherte Zustand)
 local FLUIDS = {
-  -- Gold aus Mystical-Agriculture-Essenz: immer 1000 Stueck pro Auftrag.
-  -- 8 Gold Essence -> 4 Gold Ingots, also 2000 Essenz pro 1000 Gold.
+  -- Alle: immer 1000 Stueck pro Auftrag, solange AN.
+  -- Ohne min: fehlt Essenz, meldet RS "fehlende Zutaten" -> Zeile wird orange und
+  -- versucht es alle 10 s erneut. Mit min wartet sie schon vorher.
+  -- Gold: 8 Essenz -> 4 Ingots, also 2000 Essenz pro 1000 Gold.
   { name = "minecraft:gold_ingot", label = "Gold Ingot", item = true, on = true,
     craftItem = { name = "minecraft:gold_ingot", label = "Gold Ingot", count = 1000 },
     depends = { { name = "mysticalagriculture:gold_essence", label = "Ess.", item = true, min = 2000 } } },
+  { name = "minecraft:iron_ingot", label = "Iron Ingot", item = true, on = true,
+    craftItem = { name = "minecraft:iron_ingot", label = "Iron Ingot", count = 1000 },
+    depends = { { name = "mysticalagriculture:iron_essence", label = "Ess.", item = true } } },
+  { name = "alltheores:steel_ingot", label = "Steel Ingot", item = true, on = true,
+    craftItem = { name = "alltheores:steel_ingot", label = "Steel Ingot", count = 1000 },
+    depends = { { name = "mysticalagriculture:steel_essence", label = "Ess.", item = true } } },
+  { name = "alltheores:lead_ingot", label = "Lead Ingot", item = true, on = true,
+    craftItem = { name = "alltheores:lead_ingot", label = "Lead Ingot", count = 1000 },
+    depends = { { name = "mysticalagriculture:lead_essence", label = "Ess.", item = true } } },
+  { name = "minecraft:diamond", label = "Diamond", item = true, on = true,
+    craftItem = { name = "minecraft:diamond", label = "Diamond", count = 1000 },
+    depends = { { name = "mysticalagriculture:diamond_essence", label = "Ess.", item = true } } },
+  { name = "minecraft:redstone", label = "Redstone", item = true, on = true,
+    craftItem = { name = "minecraft:redstone", label = "Redstone", count = 1000 },
+    depends = { { name = "mysticalagriculture:redstone_essence", label = "Ess.", item = true } } },
+  { name = "minecraft:glowstone_dust", label = "Glowstone Dust", item = true, on = true,
+    craftItem = { name = "minecraft:glowstone_dust", label = "Glowstone Dust", count = 1000 },
+    depends = { { name = "mysticalagriculture:glowstone_essence", label = "Ess.", item = true } } },
 }
 
 local PROTOCOL = "rsctl"
@@ -197,9 +217,14 @@ local function handleCraft(f)
       f.lastMsg = msg
     end
     if jobCall(f.job, "hasErrorOccurred") or jobCall(f.job, "isCalculationNotSuccessful") then
-      f.err = tostring(msg or "Fehler")
       f.job, f.busy = nil, false
       f.nextTry = now + CRAFT_RETRY
+      if tostring(msg):upper():find("MISSING") then
+        -- nicht genug Zutaten: kein Fehler, einfach spaeter nochmal (orange)
+        f.waiting, f.err = true, nil
+      else
+        f.err = tostring(msg or "Fehler")
+      end
       return
     end
     if jobCall(f.job, "isDone") or jobCall(f.job, "isCanceled") then
@@ -469,10 +494,10 @@ applyOutputs()
 if not headless then
   term.clear()
   term.setCursorPos(1, 1)
-  print("RS-Crafter v3 laeuft (" .. #FLUIDS .. " Eintraege).")
+  print("RS-Crafter v4 laeuft (" .. #FLUIDS .. " Eintraege).")
   print("Strg+T zum Beenden.")
 end
-log("RS-Crafter v3 gestartet")
+log("RS-Crafter v4 gestartet")
 
 local timer = os.startTimer(0)
 while true do
