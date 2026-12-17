@@ -323,22 +323,27 @@ local function put(x, y, text, fg, bg)
   mon.write(text)
 end
 
+-- kurze Zahl ab 1000: 950 | 1,2k | 45,6M | 789G | 1,5T
+local SUFFIX = { { 1e12, "T" }, { 1e9, "G" }, { 1e6, "M" }, { 1e3, "k" } }
+local function short(n, dec)
+  for _, s in ipairs(SUFFIX) do
+    if n >= s[1] then
+      local v = n / s[1]
+      local txt = v >= 100 and string.format("%.0f", v) or string.format("%.1f", v)
+      return (txt:gsub("%.", ",")) .. s[2]
+    end
+  end
+  if dec then return (string.format("%.1f", n):gsub("%.", ",")) end
+  return tostring(math.floor(n))
+end
+
+-- Fluessigkeit in Buckets: 42,5 B | 1,2k B | 3,4M B
 local function fmt(mb)
-  local int, dec = string.format("%.1f", mb / MB_PER_BUCKET):match("^(%d+)%.(%d)$")
-  int = int:reverse():gsub("(%d%d%d)", "%1."):reverse():gsub("^%.", "")
-  return int .. "," .. dec .. " B"
+  return short(mb / MB_PER_BUCKET, true) .. " B"
 end
 
 local buttons = {}
 
--- kurze Zahl: 950, 12,3k, 4,5M
-local function short(n)
-  if n >= 1e6 then return (string.format("%.1fM", n / 1e6):gsub("%.", ","))
-  elseif n >= 1e4 then return (string.format("%.0fk", n / 1e3))
-  elseif n >= 1e3 then return (string.format("%.1fk", n / 1e3):gsub("%.", ","))
-  end
-  return tostring(math.floor(n))
-end
 
 local function depText(d)
   local n = amounts[d.name]
@@ -393,7 +398,7 @@ local function draw()
     local amt
     if f.item then
       local n = amounts[f.name]
-      amt = n and (tostring(n):reverse():gsub("(%d%d%d)", "%1."):reverse():gsub("^%.", "") .. " x") or "?"
+      amt = n and (short(n) .. " x") or "?"
     else
       amt = connected and fmt(amounts[f.name] or 0) or "?"
     end
@@ -442,7 +447,7 @@ applyOutputs()
 
 term.clear()
 term.setCursorPos(1, 1)
-print("Fluid-Monitor v14 laeuft (" .. #FLUIDS .. " Fluessigkeiten).")
+print("Fluid-Monitor v15 laeuft (" .. #FLUIDS .. " Fluessigkeiten).")
 print("Strg+T zum Beenden.")
 
 local timer = os.startTimer(0)
