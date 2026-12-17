@@ -28,17 +28,19 @@
 --   { name = "...", label = "Salz", item = true, min = 64 }
 --   item = true fuer Items, sonst Fluessigkeit. min = darunter wird es rot.
 --   hidden = true -> nicht anzeigen, nur fuer die Wartepruefung nutzen
+-- on = true -> beim allerersten Start schon AN (danach zaehlt der gespeicherte Zustand)
 local FLUIDS = {
-  -- Beispiel: Iron Ingots aus Mystical-Agriculture-Essenz, immer 1000 Stueck pro Auftrag
-  { name = "minecraft:iron_ingot", label = "Iron Ingot", item = true,
-    craftItem = { name = "minecraft:iron_ingot", label = "Iron Ingot", count = 1000 },
-    depends = { { name = "mysticalagriculture:iron_essence", label = "Essenz", item = true } } },
+  -- Gold aus Mystical-Agriculture-Essenz: immer 1000 Stueck pro Auftrag.
+  -- 8 Gold Essence -> 4 Gold Ingots, also 2000 Essenz pro 1000 Gold.
+  { name = "minecraft:gold_ingot", label = "Gold Ingot", item = true, on = true,
+    craftItem = { name = "minecraft:gold_ingot", label = "Gold Ingot", count = 1000 },
+    depends = { { name = "mysticalagriculture:gold_essence", label = "Ess.", item = true, min = 2000 } } },
 }
 
 local PROTOCOL = "rsctl"
 
 -- ---------- Einstellungen ----------
-local MONITOR_SIDE  = "left"
+local MONITOR_SIDE  = nil    -- nil = Monitor suchen; ohne Monitor laeuft alles im Computer-Bildschirm
 local TEXT_SCALE    = nil    -- 0.5 bis 5 in 0.5er-Schritten, nil = automatisch
 local MB_PER_BUCKET = 1000   -- Forge/NeoForge: 1000 mB. (Fabric: 81000)
 local REFRESH       = 2      -- Sekunden zwischen Updates
@@ -48,9 +50,13 @@ local CRAFT_GRACE   = 5      -- Sek. nach einer Anforderung, bis "fertig" geprue
 local CRAFT_RETRY   = 10     -- Sek. Wartezeit nach einem Fehler
 
 -- ---------- Peripherie ----------
-local mon = peripheral.wrap(MONITOR_SIDE)
-if not mon or not mon.setTextScale then
-  error("Kein Monitor auf Seite '" .. MONITOR_SIDE .. "' gefunden", 0)
+local mon = MONITOR_SIDE and peripheral.wrap(MONITOR_SIDE) or peripheral.find("monitor")
+local headless = false
+if mon then
+  MONITOR_SIDE = peripheral.getName(mon)
+else
+  -- kein Monitor: Tabelle im Computer selbst anzeigen, Klick mit der Maus
+  mon, headless = term.current(), true
 end
 
 local bridge = peripheral.find("rsBridge") or peripheral.find("rs_bridge")
@@ -71,6 +77,7 @@ end
 -- ---------- Layout ----------
 local MIN_W = 40
 local function autoScale()
+  if headless then return end
   if TEXT_SCALE then mon.setTextScale(TEXT_SCALE); return end
   local need = #FLUIDS + 5
   for _, s in ipairs({ 2, 1.5, 1, 0.5 }) do
@@ -90,6 +97,9 @@ local function loadState()
     local t = textutils.unserialize(f.readAll())
     f.close()
     if type(t) == "table" then state = t end
+  end
+  for _, f in ipairs(FLUIDS) do
+    if state[f.name] == nil and f.on then state[f.name] = true end
   end
 end
 
@@ -143,9 +153,17 @@ end
 local amounts, connected = {}, false  -- ME-Bestaende
 
 -- ---------- Log im Computer-Terminal ----------
+local LOG_FILE = "rscraft.log"
 local function log(text)
-  local t = textutils.formatTime(os.time(), true)
-  print("[" .. t .. "] " .. text)
+  local line = "[" .. textutils.formatTime(os.time(), true) .. "] " .. text
+  if headless then
+    -- Bildschirm zeigt die Tabelle, Log geht in eine Datei
+    local f = fs.open(LOG_FILE, fs.exists(LOG_FILE) and "a" or "w")
+    f.writeLine(line)
+    f.close()
+  else
+    print(line)
+  end
 end
 
 -- ---------- ME-Autocraft ----------
@@ -448,10 +466,13 @@ end
 loadState()
 applyOutputs()
 
-term.clear()
-term.setCursorPos(1, 1)
-print("RS-Crafter v1 laeuft (" .. #FLUIDS .. " Eintraege).")
-print("Strg+T zum Beenden.")
+if not headless then
+  term.clear()
+  term.setCursorPos(1, 1)
+  print("RS-Crafter v3 laeuft (" .. #FLUIDS .. " Eintraege).")
+  print("Strg+T zum Beenden.")
+end
+log("RS-Crafter v3 gestartet")
 
 local timer = os.startTimer(0)
 while true do
@@ -463,7 +484,7 @@ while true do
     draw()
     broadcast() -- regelmaessig senden, damit neu gestartete Empfaenger den Status bekommen
     timer = os.startTimer(REFRESH)
-  elseif ev == "monitor_touch" and a == MONITOR_SIDE then
+  elseif (ev == "monitor_touch" and a == MONITOR_SIDE) or (ev == "mouse_click" and headless) then
     for _, btn in ipairs(buttons) do
       if c == btn.y and b >= btn.x1 and b <= btn.x2 then
         if (state[btn.f.name] == true) ~= btn.on then
@@ -480,7 +501,7 @@ while true do
     draw()
   elseif ev == "rednet_message" and c == PROTOCOL and b == "get" then
     broadcast() -- Empfaenger fragt nach dem aktuellen Status
-  elseif ev == "monitor_resize" and a == MONITOR_SIDE then
+  elseif (ev == "monitor_resize" and a == MONITOR_SIDE) or (ev == "term_resize" and headless) then
     autoScale()
     draw()
   end
