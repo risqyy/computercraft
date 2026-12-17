@@ -40,7 +40,7 @@ local FLUIDS = {
   { name = "modern_industrialization:hydrochloric_acid", label = "Hydrochloric Acid", craft = 1 },
   -- 1 Sulfur + 0,2 B Water + 0,2 B Oxygen -> 0,5 B. Pro 1 B: 2 Sulfur, 0,4 B Oxygen.
   { name = "modern_industrialization:sulfuric_acid",     label = "Sulfuric Acid", craft = 1,
-    depends = { { name = "modern_industrialization:sulfur_dust", label = "Sulfur", item = true, min = 2 },
+    depends = { { name = "alltheores:sulfur", label = "Sulfur", item = true, min = 2 },
                 { name = "modern_industrialization:oxygen", label = "Oxygen", min = 0.4, hidden = true } } },
 }
 
