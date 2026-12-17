@@ -13,10 +13,15 @@
 --
 -- ME-Autocraft statt Redstone:
 --   craft = 5   -> solange AN: 5 Buckets im ME anfordern, wenn fertig erneut
+--
+-- Ohne rs und ohne craft: nur Bestand anzeigen, keine Buttons.
+-- item = true  -> Item statt Fluessigkeit (Anzeige in Stueck)
 local FLUIDS = {
   { name = "modern_industrialization:raw_synthetic_oil", label = "Raw Synthetic Oil", craft = 5 },
   { name = "modern_industrialization:synthetic_oil",     label = "Synthetic Oil",
     rs = { relay = "redstone_relay_0" } },  -- alle Seiten
+  { name = "modern_industrialization:chlorine",          label = "Chlorine" },
+  { name = "modern_industrialization:salt_dust",         label = "Salz", item = true },
 }
 
 local PROTOCOL = "fluidctl"  -- muss in receiver.lua gleich sein
@@ -210,6 +215,31 @@ end
 -- ---------- ME-Abfrage ----------
 local amounts, connected = {}, false
 
+local function updateItems()
+  for _, f in ipairs(FLUIDS) do
+    if f.item then
+      local n
+      if bridge.getItem then
+        local ok, r = pcall(bridge.getItem, { name = f.name })
+        if ok then n = type(r) == "table" and (r.count or r.amount or 0) or 0 end
+      end
+      if n == nil then
+        local lister = bridge.listItems or bridge.getItems
+        if lister then
+          local ok, list = pcall(lister)
+          if ok and type(list) == "table" then
+            n = 0
+            for _, it in pairs(list) do
+              if it.name == f.name then n = n + (it.count or it.amount or 0) end
+            end
+          end
+        end
+      end
+      amounts[f.name] = n
+    end
+  end
+end
+
 local function update()
   amounts, connected = {}, false
   local lister = bridge.listFluids or bridge.listFluid or bridge.getFluids
@@ -292,9 +322,16 @@ local function draw()
       nameCol = f.err and colors.red or (f.busy and colors.yellow or colors.white)
     end
     put(2, y, f.label:sub(1, nameW), nameCol)
-    local amt = connected and fmt(amounts[f.name] or 0) or "?"
+    local amt
+    if f.item then
+      local n = amounts[f.name]
+      amt = n and (tostring(n):reverse():gsub("(%d%d%d)", "%1."):reverse():gsub("^%.", "") .. " x") or "?"
+    else
+      amt = connected and fmt(amounts[f.name] or 0) or "?"
+    end
     put(amtEnd - #amt + 1, y, amt, colors.white)
 
+    if f.craft or f.rs then
     local onBg  = on and colors.lime or colors.gray
     local offBg = on and colors.gray or colors.red
     fill(onX, y, onX + btnW - 1, y, onBg)
@@ -304,6 +341,9 @@ local function draw()
 
     table.insert(buttons, { f = f, on = true,  x1 = onX,  x2 = onX + btnW - 1,  y = y })
     table.insert(buttons, { f = f, on = false, x1 = offX, x2 = offX + btnW - 1, y = y })
+    else
+      put(onX + 4, y, "-", colors.gray)
+    end
   end
 
   -- Fusszeile
@@ -324,7 +364,7 @@ applyOutputs()
 
 term.clear()
 term.setCursorPos(1, 1)
-print("Fluid-Monitor v8 laeuft (" .. #FLUIDS .. " Fluessigkeiten).")
+print("Fluid-Monitor v9 laeuft (" .. #FLUIDS .. " Fluessigkeiten).")
 print("Strg+T zum Beenden.")
 
 local timer = os.startTimer(0)
@@ -332,6 +372,7 @@ while true do
   local ev, a, b, c = os.pullEvent()
   if ev == "timer" and a == timer then
     update()
+    updateItems()
     for _, f in ipairs(FLUIDS) do handleCraft(f) end
     draw()
     broadcast() -- regelmaessig senden, damit neu gestartete Empfaenger den Status bekommen
