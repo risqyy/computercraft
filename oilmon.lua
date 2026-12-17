@@ -36,6 +36,7 @@ local FLUIDS = {
     depends = { { name = "alltheores:salt", label = "Salz", item = true, min = 16 } } },
   { name = "modern_industrialization:hydrogen",          label = "Hydrogen" },
   { name = "modern_industrialization:oxygen",            label = "Oxygen" },
+  { name = "modern_industrialization:hydrochloric_acid", label = "Hydrochloric Acid" },
 }
 
 local PROTOCOL = "fluidctl"  -- muss in receiver.lua gleich sein
@@ -447,7 +448,7 @@ applyOutputs()
 
 term.clear()
 term.setCursorPos(1, 1)
-print("Fluid-Monitor v15 laeuft (" .. #FLUIDS .. " Fluessigkeiten).")
+print("Fluid-Monitor v16 laeuft (" .. #FLUIDS .. " Fluessigkeiten).")
 print("Strg+T zum Beenden.")
 
 local timer = os.startTimer(0)
