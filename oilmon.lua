@@ -28,6 +28,7 @@ local PROTOCOL = "fluidctl"  -- muss in receiver.lua gleich sein
 
 -- ---------- Einstellungen ----------
 local MONITOR_SIDE  = "left"
+local TEXT_SCALE    = 1.5    -- 0.5 bis 5 in 0.5er-Schritten, nil = automatisch
 local MB_PER_BUCKET = 1000   -- Forge/NeoForge: 1000 mB. (Fabric: 81000)
 local REFRESH       = 2      -- Sekunden zwischen Updates
 local INVERT        = false  -- true = Signal AUS bedeutet Produktion AN
@@ -59,6 +60,7 @@ end
 -- ---------- Layout ----------
 local MIN_W = 40
 local function autoScale()
+  if TEXT_SCALE then mon.setTextScale(TEXT_SCALE); return end
   local need = #FLUIDS + 5
   for _, s in ipairs({ 2, 1.5, 1, 0.5 }) do
     mon.setTextScale(s)
@@ -364,7 +366,7 @@ applyOutputs()
 
 term.clear()
 term.setCursorPos(1, 1)
-print("Fluid-Monitor v9 laeuft (" .. #FLUIDS .. " Fluessigkeiten).")
+print("Fluid-Monitor v10 laeuft (" .. #FLUIDS .. " Fluessigkeiten).")
 print("Strg+T zum Beenden.")
 
 local timer = os.startTimer(0)
