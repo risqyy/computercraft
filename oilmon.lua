@@ -16,12 +16,18 @@
 --
 -- Ohne rs und ohne craft: nur Bestand anzeigen, keine Buttons.
 -- item = true  -> Item statt Fluessigkeit (Anzeige in Stueck)
+--
+-- depends = Zutaten in der Spalte "Depends" (eine oder mehrere):
+--   { name = "...", label = "Salz", item = true, min = 64 }
+--   item = true fuer Items, sonst Fluessigkeit. min = darunter wird es rot.
 local FLUIDS = {
-  { name = "modern_industrialization:raw_synthetic_oil", label = "Raw Synthetic Oil", craft = 5 },
+  { name = "modern_industrialization:raw_synthetic_oil", label = "Raw Synthetic Oil", craft = 5,
+    depends = { { name = "modern_industrialization:coke_dust", label = "Coke", item = true, min = 64 } } },
   { name = "modern_industrialization:synthetic_oil",     label = "Synthetic Oil",
-    rs = { relay = "redstone_relay_0" } },  -- alle Seiten
-  { name = "modern_industrialization:chlorine",          label = "Chlorine" },
-  { name = "modern_industrialization:salt_dust",         label = "Salz", item = true },
+    rs = { relay = "redstone_relay_0" },  -- alle Seiten
+    depends = { { name = "modern_industrialization:raw_synthetic_oil", label = "Raw", min = 5 } } },
+  { name = "modern_industrialization:chlorine",          label = "Chlorine",
+    depends = { { name = "modern_industrialization:salt_dust", label = "Salz", item = true, min = 64 } } },
 }
 
 local PROTOCOL = "fluidctl"  -- muss in receiver.lua gleich sein
@@ -218,8 +224,15 @@ end
 local amounts, connected = {}, false
 
 local function updateItems()
+  local track = {}
   for _, f in ipairs(FLUIDS) do
-    if f.item then
+    if f.item then track[#track + 1] = f end
+    for _, d in ipairs(f.depends or {}) do
+      if d.item then track[#track + 1] = d end
+    end
+  end
+  for _, f in ipairs(track) do
+    do
       local n
       if bridge.getItem then
         local ok, r = pcall(bridge.getItem, { name = f.name })
@@ -288,6 +301,25 @@ end
 
 local buttons = {}
 
+-- kurze Zahl: 950, 12,3k, 4,5M
+local function short(n)
+  if n >= 1e6 then return (string.format("%.1fM", n / 1e6):gsub("%.", ","))
+  elseif n >= 1e4 then return (string.format("%.0fk", n / 1e3))
+  elseif n >= 1e3 then return (string.format("%.1fk", n / 1e3):gsub("%.", ","))
+  end
+  return tostring(math.floor(n))
+end
+
+local function depText(d)
+  local n = amounts[d.name]
+  if n == nil and not d.item and connected then n = 0 end
+  if n == nil then return d.label .. " ?", colors.red end
+  local val = d.item and short(n) or (short(n / MB_PER_BUCKET) .. "B")
+  local amountForMin = d.item and n or n / MB_PER_BUCKET
+  local col = (d.min and amountForMin < d.min) and colors.red or colors.lightGray
+  return d.label .. " " .. val, col
+end
+
 local function draw()
   local w, h = mon.getSize()
   mon.setBackgroundColor(colors.black)
@@ -300,15 +332,18 @@ local function draw()
   put(math.floor((w - #title) / 2) + 1, 1, title, colors.white, colors.gray)
 
   -- Spalten
-  local btnW   = 5
+  local btnW   = 4
   local offX   = w - btnW            -- AUS-Button
   local onX    = offX - btnW - 1     -- AN-Button
-  local amtEnd = onX - 2             -- Bestand rechtsbuendig bis hier
-  local nameW  = amtEnd - 13
+  local nameW  = 17
+  local amtEnd = 2 + nameW + 10      -- Bestand rechtsbuendig bis hier
+  local depX   = amtEnd + 3          -- Spalte Depends
+  local depW   = onX - 2 - depX + 1
 
   put(2, 3, "Fluessigkeit", colors.lightGray)
   put(amtEnd - 6, 3, "Bestand", colors.lightGray)
-  put(onX, 3, "Produktion", colors.lightGray)
+  put(depX, 3, "Depends", colors.lightGray)
+  put(onX, 3, "Prod.", colors.lightGray)
   put(2, 4, string.rep("-", w - 2), colors.gray)
 
   -- Zeilen (mit Leerzeile dazwischen, wenn Platz ist)
@@ -333,13 +368,23 @@ local function draw()
     end
     put(amtEnd - #amt + 1, y, amt, colors.white)
 
+    -- Depends: mehrere Zutaten hintereinander
+    local dx = depX
+    for _, d in ipairs(f.depends or {}) do
+      local t, col = depText(d)
+      local room = depX + depW - dx
+      if room <= 0 then break end
+      put(dx, y, t:sub(1, room), col)
+      dx = dx + #t + 2
+    end
+
     if f.craft or f.rs then
     local onBg  = on and colors.lime or colors.gray
     local offBg = on and colors.gray or colors.red
     fill(onX, y, onX + btnW - 1, y, onBg)
-    put(onX + 1, y, " AN", on and colors.black or colors.lightGray, onBg)
+    put(onX + 1, y, "AN", on and colors.black or colors.lightGray, onBg)
     fill(offX, y, offX + btnW - 1, y, offBg)
-    put(offX + 1, y, "AUS", on and colors.lightGray or colors.white, offBg)
+    put(offX, y, "AUS", on and colors.lightGray or colors.white, offBg)
 
     table.insert(buttons, { f = f, on = true,  x1 = onX,  x2 = onX + btnW - 1,  y = y })
     table.insert(buttons, { f = f, on = false, x1 = offX, x2 = offX + btnW - 1, y = y })
@@ -366,7 +411,7 @@ applyOutputs()
 
 term.clear()
 term.setCursorPos(1, 1)
-print("Fluid-Monitor v10 laeuft (" .. #FLUIDS .. " Fluessigkeiten).")
+print("Fluid-Monitor v11 laeuft (" .. #FLUIDS .. " Fluessigkeiten).")
 print("Strg+T zum Beenden.")
 
 local timer = os.startTimer(0)
