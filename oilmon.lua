@@ -14,6 +14,8 @@
 -- ME-Autocraft statt Redstone:
 --   craft = 5   -> solange AN: 5 Buckets im ME anfordern, wenn fertig erneut
 --                  (bestellt nur, wenn alle depends ueber ihrem min liegen)
+--   craftItem = { name = "...", label = "Sodium", count = 8 }
+--                -> statt der Fluessigkeit dieses Item bestellen (Fluessigkeit ist Nebenprodukt)
 --
 -- Ohne rs und ohne craft: nur Bestand anzeigen, keine Buttons.
 -- item = true  -> Item statt Fluessigkeit (Anzeige in Stueck)
@@ -27,8 +29,10 @@ local FLUIDS = {
   { name = "modern_industrialization:synthetic_oil",     label = "Synthetic Oil",
     rs = { relay = "redstone_relay_1" },  -- alle Seiten
     depends = { { name = "modern_industrialization:raw_synthetic_oil", label = "Raw", min = 5 } } },
-  -- 0,125 B pro Durchgang, 2 Salz pro Durchgang -> 1 B = 8 Durchgaenge = 16 Salz
-  { name = "modern_industrialization:chlorine",          label = "Chlorine", craft = 1,
+  -- Chlorine ist Nebenprodukt: es wird Sodium bestellt.
+  -- Pro Durchgang: 2 Salz -> 1 Sodium + 0,125 B Chlorine. 8 Sodium = 1 B Chlorine.
+  { name = "modern_industrialization:chlorine",          label = "Chlorine",
+    craftItem = { name = "modern_industrialization:sodium_dust", label = "Sodium", count = 8 },
     depends = { { name = "alltheores:salt", label = "Salz", item = true, min = 16 } } },
 }
 
@@ -161,7 +165,7 @@ local function jobCall(job, fn)
 end
 
 local function handleCraft(f)
-  if not f.craft then return end
+  if not (f.craft or f.craftItem) then return end
   local now = os.clock()
   if state[f.name] ~= true then
     f.busy, f.err, f.waiting = false, nil, false
@@ -213,24 +217,30 @@ local function handleCraft(f)
   end
   f.waiting = false
 
-  if not bridge.craftFluid then
-    f.err = "craftFluid fehlt"
-    log("FEHLER: ME Bridge hat keine Funktion craftFluid")
+  -- was wird bestellt? Fluessigkeit selbst oder ein Item (z.B. Hauptprodukt)
+  local fnName, req, what
+  if f.craftItem then
+    fnName = "craftItem"
+    req  = { name = f.craftItem.name, count = f.craftItem.count, amount = f.craftItem.count }
+    what = f.craftItem.count .. "x " .. (f.craftItem.label or f.craftItem.name)
+  else
+    fnName = "craftFluid"
+    req  = { name = f.name, amount = f.craft * MB_PER_BUCKET, count = f.craft * MB_PER_BUCKET }
+    what = f.craft .. " B"
+  end
+  if not bridge[fnName] then
+    f.err = fnName .. " fehlt"
+    log("FEHLER: ME Bridge hat keine Funktion " .. fnName)
     f.nextTry = now + 60
     return
   end
-
-  local ok, res, err = pcall(bridge.craftFluid, {
-    name   = f.name,
-    amount = f.craft * MB_PER_BUCKET, -- neue AP-Versionen
-    count  = f.craft * MB_PER_BUCKET, -- alte AP-Versionen
-  })
+  local ok, res, err = pcall(bridge[fnName], req)
   if ok and type(res) == "table" then
-    log(f.label .. ": " .. f.craft .. " B angefordert")
+    log(f.label .. ": " .. what .. " angefordert")
     f.job, f.lastMsg, f.legacy = res, nil, false
     f.lastReq, f.err, f.busy = now, nil, true
   elseif ok and res then
-    log(f.label .. ": " .. f.craft .. " B angefordert (alte API)")
+    log(f.label .. ": " .. what .. " angefordert (alte API)")
     f.legacy, f.lastReq, f.err, f.busy = true, now, nil, true
   else
     f.err = tostring(ok and (err or "keine CPU/Muster") or res)
@@ -373,7 +383,7 @@ local function draw()
 
     -- Name: gelb = Auftrag laeuft, rot = Fehler beim Anfordern
     local nameCol = colors.white
-    if f.craft and on then
+    if (f.craft or f.craftItem) and on then
       nameCol = f.err and colors.red or (f.waiting and colors.orange)
         or (f.busy and colors.yellow or colors.white)
     end
@@ -397,7 +407,7 @@ local function draw()
       dx = dx + #t + 2
     end
 
-    if f.craft or f.rs then
+    if f.craft or f.craftItem or f.rs then
     local onBg  = on and colors.lime or colors.gray
     local offBg = on and colors.gray or colors.red
     fill(onX, y, onX + btnW - 1, y, onBg)
@@ -430,7 +440,7 @@ applyOutputs()
 
 term.clear()
 term.setCursorPos(1, 1)
-print("Fluid-Monitor v12 laeuft (" .. #FLUIDS .. " Fluessigkeiten).")
+print("Fluid-Monitor v13 laeuft (" .. #FLUIDS .. " Fluessigkeiten).")
 print("Strg+T zum Beenden.")
 
 local timer = os.startTimer(0)
