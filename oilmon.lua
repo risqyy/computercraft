@@ -49,7 +49,7 @@ local FLUIDS = {
     craftItem = { name = "modern_industrialization:beryllium_dust", label = "Beryllium", count = 30 },
     depends = { { name = "minecraft:emerald", label = "Emerald", item = true, min = 230 } } },
   { name = "modern_industrialization:manganese_sulfuric_solution", label = "Mangan. Sulfuric", craft = 1,
-    depends = { { name = "minecraft:raw_iron", label = "Raw Iron", item = true } } },
+    depends = { { name = "minecraft:raw_iron", label = "R.Iron", item = true } } },
 }
 
 local PROTOCOL = "fluidctl"  -- muss in receiver.lua gleich sein
