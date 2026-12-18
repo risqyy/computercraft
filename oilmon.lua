@@ -42,6 +42,12 @@ local FLUIDS = {
   { name = "modern_industrialization:sulfuric_acid",     label = "Sulfuric Acid", craft = 1,
     depends = { { name = "alltheores:sulfur", label = "Sulfur", item = true, min = 2 },
                 { name = "modern_industrialization:oxygen", label = "Oxygen", min = 0.4, hidden = true } } },
+  -- Silicon ist Nebenprodukt: es wird Beryllium Dust bestellt.
+  -- Pro Durchgang: 23 Emerald -> 3 Beryllium + 2 Aluminum + Oxygen + 6 Silicon.
+  -- 30 Beryllium = 10 Durchgaenge = 60 Silicon, braucht 230 Emerald.
+  { name = "modern_industrialization:silicon_dust",      label = "Silicon", item = true,
+    craftItem = { name = "modern_industrialization:beryllium_dust", label = "Beryllium", count = 30 },
+    depends = { { name = "minecraft:emerald", label = "Emerald", item = true, min = 230 } } },
 }
 
 local PROTOCOL = "fluidctl"  -- muss in receiver.lua gleich sein
@@ -459,7 +465,7 @@ applyOutputs()
 
 term.clear()
 term.setCursorPos(1, 1)
-print("Fluid-Monitor v19 laeuft (" .. #FLUIDS .. " Fluessigkeiten).")
+print("Fluid-Monitor v20 laeuft (" .. #FLUIDS .. " Fluessigkeiten).")
 print("Strg+T zum Beenden.")
 
 local timer = os.startTimer(0)
