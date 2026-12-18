@@ -48,6 +48,8 @@ local FLUIDS = {
   { name = "modern_industrialization:silicon_dust",      label = "Silicon", item = true,
     craftItem = { name = "modern_industrialization:beryllium_dust", label = "Beryllium", count = 30 },
     depends = { { name = "minecraft:emerald", label = "Emerald", item = true, min = 230 } } },
+  { name = "modern_industrialization:manganese_sulfuric_solution", label = "Mangan. Sulfuric", craft = 1,
+    depends = { { name = "minecraft:raw_iron", label = "Raw Iron", item = true } } },
 }
 
 local PROTOCOL = "fluidctl"  -- muss in receiver.lua gleich sein
@@ -194,9 +196,14 @@ local function handleCraft(f)
       f.lastMsg = msg
     end
     if jobCall(f.job, "hasErrorOccurred") or jobCall(f.job, "isCalculationNotSuccessful") then
-      f.err = tostring(msg or "Fehler")
       f.job, f.busy = nil, false
       f.nextTry = now + CRAFT_RETRY
+      if tostring(msg):upper():find("MISSING") then
+        -- nicht genug Zutaten: kein Fehler, spaeter nochmal (orange)
+        f.waiting, f.err = true, nil
+      else
+        f.err = tostring(msg or "Fehler")
+      end
       return
     end
     if jobCall(f.job, "isDone") or jobCall(f.job, "isCanceled") then
@@ -465,7 +472,7 @@ applyOutputs()
 
 term.clear()
 term.setCursorPos(1, 1)
-print("Fluid-Monitor v20 laeuft (" .. #FLUIDS .. " Fluessigkeiten).")
+print("Fluid-Monitor v21 laeuft (" .. #FLUIDS .. " Fluessigkeiten).")
 print("Strg+T zum Beenden.")
 
 local timer = os.startTimer(0)
