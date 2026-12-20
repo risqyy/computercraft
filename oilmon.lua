@@ -44,10 +44,10 @@ local FLUIDS = {
                 { name = "modern_industrialization:oxygen", label = "Oxygen", min = 0.4, hidden = true } } },
   -- Silicon ist Nebenprodukt: es wird Beryllium Dust bestellt.
   -- Pro Durchgang: 23 Emerald -> 3 Beryllium + 2 Aluminum + Oxygen + 6 Silicon.
-  -- 30 Beryllium = 10 Durchgaenge = 60 Silicon, braucht 230 Emerald.
+  -- 100 Beryllium = 34 Durchgaenge (aufgerundet) = 204 Silicon, braucht 782 Emerald.
   { name = "modern_industrialization:silicon_dust",      label = "Silicon", item = true,
-    craftItem = { name = "modern_industrialization:beryllium_dust", label = "Beryllium", count = 30 },
-    depends = { { name = "minecraft:emerald", label = "Emerald", item = true, min = 230 } } },
+    craftItem = { name = "modern_industrialization:beryllium_dust", label = "Beryllium", count = 100 },
+    depends = { { name = "minecraft:emerald", label = "Emerald", item = true, min = 782 } } },
   { name = "modern_industrialization:manganese_sulfuric_solution", label = "Mangan. Sulfuric", craft = 1,
     depends = { { name = "minecraft:raw_iron", label = "R.Iron", item = true } } },
 }
@@ -472,7 +472,7 @@ applyOutputs()
 
 term.clear()
 term.setCursorPos(1, 1)
-print("Fluid-Monitor v21 laeuft (" .. #FLUIDS .. " Fluessigkeiten).")
+print("Fluid-Monitor v22 laeuft (" .. #FLUIDS .. " Fluessigkeiten).")
 print("Strg+T zum Beenden.")
 
 local timer = os.startTimer(0)
